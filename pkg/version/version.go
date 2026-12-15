@@ -1,9 +1,8 @@
 // Package version 提供应用的版本信息。
 //
-// 版本号维护在仓库根目录的 VERSION 文件中，格式为 <语义化版本>+<发布号>，
-// 例如 1.0.0+2。构建脚本会读取该文件并通过
-// -ldflags "-X ooxmltranslator/pkg/version.Full=1.0.0+2" 注入到二进制中。
+// 发布构建（见 .github/workflows/release.yml）根据 tag 通过
+// -ldflags "-X ooxmltranslator/pkg/version.Full=<版本号>" 注入版本号。
 package version
 
-// Full 完整版本号，形如 1.0.0+2；未经构建脚本注入时为 dev。
+// Full 完整版本号，形如 1.2.3；未经构建注入时为 dev。
 var Full = "dev"

@@ -31,9 +31,9 @@ max_concurrent_requests = 4   # concurrent LLM requests
 ## Development
 
 ```bash
-go tool mygo dev    # run with live reload
-./build_macapp.sh   # build for darwin/arm64
-./build_winapp.sh   # build for windows/amd64
+make dev            # run with live reload
+make darwin-arm64   # build for darwin/arm64
+make windows-amd64  # build for windows/amd64
 ```
 
 Output goes to `build/<os>-<arch>/`.
