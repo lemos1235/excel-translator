@@ -25,6 +25,7 @@
 .DS_Store
 Thumbs.db
 /build/
+/mygo
 /.mygo/
 demo/
 !demo/screenshot.png

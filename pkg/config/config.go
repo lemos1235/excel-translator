@@ -33,6 +33,9 @@ type LLMConfig struct {
 type TranslationConfig struct {
 	CJKOnly               bool `toml:"cjk_only" json:"cjk_only"`
 	MaxConcurrentRequests int  `toml:"max_concurrent_requests" json:"max_concurrent_requests"`
+	// ContextAware 为 true 时，翻译前先让模型总结整份文件的背景与术语，
+	// 拼进后续每次翻译的提示词。界面上不提供开关，仅可在 config.toml 中关闭。
+	ContextAware bool `toml:"context_aware" json:"context_aware"`
 }
 
 type LogConfig struct {
@@ -52,6 +55,7 @@ func DefaultConfig() *AppConfig {
 		Translation: TranslationConfig{
 			CJKOnly:               false,
 			MaxConcurrentRequests: DefaultMaxConcurrentRequests,
+			ContextAware:          true,
 		},
 		Log: LogConfig{
 			Level:    "INFO",
@@ -104,13 +108,19 @@ func Load() (*AppConfig, error) {
 		return nil, fmt.Errorf("failed to read config file: %w", err)
 	}
 
-	var cfg AppConfig
-	if err := toml.Unmarshal(data, &cfg); err != nil {
+	return parse(data)
+}
+
+// parse 在默认配置之上解析 data：配置文件里缺少的键保留默认值，
+// 这样旧版本写出的配置在新增配置项后仍能拿到正确的默认值（而不是零值）。
+func parse(data []byte) (*AppConfig, error) {
+	cfg := DefaultConfig()
+	if err := toml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
 	}
 
 	cfg.Normalize()
-	return &cfg, nil
+	return cfg, nil
 }
 
 // Save writes the configuration to the config file.

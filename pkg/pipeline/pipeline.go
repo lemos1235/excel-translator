@@ -1,5 +1,5 @@
 // Package pipeline 把一个 OOXML 文件（.docx / .pptx / .xlsx）翻译成另一个文件：
-// 解压 → 抽取文本 → 调用模型翻译 → 回填译文 → 重新打包。
+// 解压 → 抽取文本 → 总结文档背景 → 调用模型翻译 → 回填译文 → 重新打包。
 package pipeline
 
 import (
@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"ooxmltranslator/pkg/config"
+	"ooxmltranslator/pkg/doccontext"
 	"ooxmltranslator/pkg/llmservice"
 	"ooxmltranslator/pkg/logger"
 	"ooxmltranslator/pkg/textextractor"
@@ -42,7 +43,19 @@ func Run(ctx context.Context, inputFile, outputFile string, cfg *config.AppConfi
 	trans := translator.NewTranslator(ctx, llm, cb, cfg.Translation.MaxConcurrentRequests)
 	extractor := textextractor.NewExtractor(textextractor.ExtractorConfig{CJKOnly: cfg.Translation.CJKOnly})
 
-	if err := process(inputFile, outputFile, extractor, trans, log); err != nil {
+	var buildContext contextStep
+	if cfg.Translation.ContextAware {
+		buildContext = func(ctx context.Context, fileName string, parts []doccontext.Part) error {
+			summary, err := doccontext.Build(ctx, llm, cfg.LLM.Prompt, fileName, parts, log)
+			if err != nil {
+				return err
+			}
+			llm.SetDocumentContext(summary)
+			return nil
+		}
+	}
+
+	if err := process(ctx, inputFile, outputFile, extractor, trans, buildContext, log); err != nil {
 		log.Errorf("File processing failed: %v", err)
 		cb.OnError("pipeline", fmt.Errorf("file processing failed: %w", err))
 		cb.OnComplete(err)
@@ -54,8 +67,12 @@ func Run(ctx context.Context, inputFile, outputFile string, cfg *config.AppConfi
 	return nil
 }
 
-// process 执行解压 → 抽取 → 翻译 → 回填 → 打包。
-func process(inputPath, outputPath string, extractor *textextractor.Extractor, trans translator.Translator, log *logger.Logger) error {
+// contextStep 生成文档背景并交给翻译服务；只有任务被取消时才返回错误。
+type contextStep func(ctx context.Context, fileName string, parts []doccontext.Part) error
+
+// process 执行解压 → 抽取 → 构建文档背景 → 翻译 → 回填 → 打包。
+// buildContext 为 nil 时（上下文感知关闭）跳过文档背景。
+func process(ctx context.Context, inputPath, outputPath string, extractor *textextractor.Extractor, trans translator.Translator, buildContext contextStep, log *logger.Logger) error {
 	log.Infof("Processing file: %s", inputPath)
 
 	// 1. 解压到临时目录
@@ -130,7 +147,18 @@ func process(inputPath, outputPath string, extractor *textextractor.Extractor, t
 		})
 	}
 
-	// 3. 翻译
+	// 3. 构建文档背景：不上报进度；失败时按无背景继续
+	if buildContext != nil {
+		parts := make([]doccontext.Part, len(docs))
+		for i, doc := range docs {
+			parts[i] = doccontext.Part{Name: doc.xmlType, Texts: doc.texts}
+		}
+		if err := buildContext(ctx, filepath.Base(inputPath), parts); err != nil {
+			return err
+		}
+	}
+
+	// 4. 翻译
 	// 先统计全部内部文件的待翻译条目总数，用于上报整个文件的总体进度
 	if setter, ok := trans.(translator.TotalProgressSetter); ok {
 		totalTexts := 0
@@ -154,7 +182,7 @@ func process(inputPath, outputPath string, extractor *textextractor.Extractor, t
 		doc.texts = translations
 	}
 
-	// 4. 回填译文
+	// 5. 回填译文
 	for _, doc := range docs {
 		log.Tracef("Applying translations to: %s", doc.xmlPath)
 
@@ -173,7 +201,7 @@ func process(inputPath, outputPath string, extractor *textextractor.Extractor, t
 		}
 	}
 
-	// 5. 打包
+	// 6. 打包
 	if err := zipDir(tempDir, outputPath); err != nil {
 		return fmt.Errorf("failed to pack output file: %w", err)
 	}

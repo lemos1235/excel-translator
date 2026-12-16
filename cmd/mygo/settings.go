@@ -57,12 +57,12 @@ func (a *app) settingsView(c *ui.Context) {
 	ui.Column(c).Fill().Padding(20).Gap(14).Children(func() {
 		ui.Form(c, func() {
 			a.settingsSection(c, "LLM 配置", func() {
-				ui.Field(c, "API Key:", func() {
-					ui.TextInput(c, &a.settingsDraft.LLM.APIKey).Password().
+				ui.Field(c, "API 地址:", func() {
+					ui.TextInput(c, &a.settingsDraft.LLM.BaseURL).
 						Background(pal.input)
 				})
-				ui.Field(c, "API URL:", func() {
-					ui.TextInput(c, &a.settingsDraft.LLM.BaseURL).
+				ui.Field(c, "API 密钥:", func() {
+					ui.TextInput(c, &a.settingsDraft.LLM.APIKey).Password().
 						Background(pal.input)
 				})
 				ui.Field(c, "模型:", func() {
