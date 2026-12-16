@@ -14,7 +14,7 @@ A lightweight desktop tool for translating **XLSX**, **DOCX**, and **PPTX** docu
 2. Open the app and click **Settings** (⚙️) to set your API key, base URL, and model.
 3. Select or drag & drop a document, then click **Start** and save the translated file.
 
-Settings can also be edited in `config.toml` (`%APPDATA%\OOXML-Translator\` on Windows, `~/Library/Application Support/OOXML-Translator/` on macOS):
+Settings can also be edited in `config.toml` (`%APPDATA%\OOXML Translator\` on Windows, `~/Library/Application Support/OOXML Translator/` on macOS):
 
 ```toml
 [llm]

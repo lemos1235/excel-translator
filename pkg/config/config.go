@@ -9,8 +9,12 @@ import (
 )
 
 const (
-	AppName  = "OOXML-Translator"
+	// AppName 与 GUI 框架使用的应用名一致，配置和窗口状态因此落在同一目录。
+	AppName  = "OOXML Translator"
 	FileName = "config.toml"
+
+	// legacyAppName 是旧版本使用的目录名，只用于迁移已有配置。
+	legacyAppName = "OOXML-Translator"
 )
 
 const DefaultMaxConcurrentRequests = 4
@@ -87,7 +91,26 @@ func getConfigPath() (string, error) {
 		return "", fmt.Errorf("failed to create config dir: %w", err)
 	}
 
-	return filepath.Join(appConfigDir, FileName), nil
+	path := filepath.Join(appConfigDir, FileName)
+	migrateLegacyConfig(filepath.Join(configDir, legacyAppName, FileName), path)
+	return path, nil
+}
+
+// migrateLegacyConfig 把旧目录下的配置文件移到新路径。
+// 仅当新路径还没有配置而旧路径有时才移动；失败时保持原样，
+// 新路径不存在则按默认配置启动，不影响使用。
+func migrateLegacyConfig(legacyPath, path string) {
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		return
+	}
+	if _, err := os.Stat(legacyPath); err != nil {
+		return
+	}
+	if err := os.Rename(legacyPath, path); err != nil {
+		return
+	}
+	// 旧目录空了就顺手删掉；非空时 os.Remove 会失败，保留即可。
+	_ = os.Remove(filepath.Dir(legacyPath))
 }
 
 // Load reads the configuration from the config file.
