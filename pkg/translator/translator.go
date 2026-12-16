@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+
+	"ooxmltranslator/pkg/doccontext"
+	"ooxmltranslator/pkg/logger"
 )
 
 // TranslationEngine 定义翻译引擎接口，用于将原文转换成翻译结果
@@ -16,18 +19,25 @@ type TranslationEngine interface {
 	Translate(ctx context.Context, text string) (string, error)
 }
 
-// Translator 定义翻译器接口，供 FileProcessor 使用
+// Translator 定义翻译器接口，供 pipeline 使用
 type Translator interface {
-	// TranslateFileTexts 批量翻译文本数组
-	TranslateFileTexts(fileName string, texts []string) ([]string, error)
+	// TranslateDocument 翻译一份文档的全部内部文件，返回与 parts 一一对应的译文
+	TranslateDocument(fileName string, parts []doccontext.Part) ([][]string, error)
 }
 
-// TotalProgressSetter 由支持整体进度上报的翻译器实现。
-// FileProcessor 在开始翻译前告知全部待翻译条目总数，
-// 使翻译器能够在逐个内部文件进度之外，额外上报整个文件的总体进度。
-type TotalProgressSetter interface {
-	// SetTotalTexts 设置本次任务待翻译条目的总数，需在翻译开始前调用
-	SetTotalTexts(total int)
+// ContextEngine 是能生成文档背景摘要、并在之后的翻译中使用它的翻译引擎，
+// 由 llmservice.LLMService 实现。开启上下文感知时，翻译引擎必须实现它。
+type ContextEngine interface {
+	TranslationEngine
+	doccontext.Completer
+	SetDocumentContext(summary string)
+}
+
+// DocumentContext 是开启上下文感知后生成文档背景所需的配置。
+// 摘要由翻译引擎自己生成并接收，见 ContextEngine。
+type DocumentContext struct {
+	Prompt string         // 用户的翻译提示词，模型据此确定术语表译文的目标语言
+	Log    *logger.Logger // 为 nil 时不输出日志
 }
 
 // TranslationCallbacks 定义翻译流程中的回调
@@ -60,6 +70,53 @@ type LocalTranslator struct {
 	overallDone     int64
 	overallMu       sync.Mutex
 	overallReported int
+
+	// docContext 非 nil 时，TranslateDocument 在翻译前先生成文档背景
+	docContext *DocumentContext
+}
+
+// EnableDocumentContext 开启上下文感知翻译：TranslateDocument 会先用整份文档的文本
+// 让翻译引擎生成背景摘要，再开始翻译。翻译引擎须实现 ContextEngine。
+func (t *LocalTranslator) EnableDocumentContext(dc DocumentContext) {
+	if dc.Log == nil {
+		dc.Log = logger.NewLogger(0)
+		dc.Log.SetDisabled(true)
+	}
+	t.docContext = &dc
+}
+
+// TranslateDocument 翻译一份文档的全部内部文件，返回与 parts 一一对应的译文。
+// 开启上下文感知时先生成文档背景（不上报进度）；背景生成失败时按无背景继续，
+// 只有任务被取消才返回错误。
+func (t *LocalTranslator) TranslateDocument(fileName string, parts []doccontext.Part) ([][]string, error) {
+	if dc := t.docContext; dc != nil {
+		engine, ok := t.engine.(ContextEngine)
+		if !ok {
+			return nil, fmt.Errorf("translation engine %T does not support document context", t.engine)
+		}
+		summary, err := doccontext.Build(t.ctx, engine, dc.Prompt, fileName, parts, dc.Log)
+		if err != nil {
+			return nil, err
+		}
+		engine.SetDocumentContext(summary)
+	}
+
+	// 先统计全部内部文件的待翻译条目总数，用于上报整个文件的总体进度
+	total := 0
+	for _, part := range parts {
+		total += len(part.Texts)
+	}
+	t.SetTotalTexts(total)
+
+	results := make([][]string, len(parts))
+	for i, part := range parts {
+		translations, err := t.TranslateFileTexts(part.Name, part.Texts)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = translations
+	}
+	return results, nil
 }
 
 // SetTotalTexts 设置本次任务待翻译条目的总数，并重置已完成计数。

@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"ooxmltranslator/pkg/doccontext"
+	"ooxmltranslator/pkg/logger"
 )
 
 type mockEngine struct {
@@ -284,5 +288,87 @@ func TestOverallProgressMonotonicAndUnsetTotal(t *testing.T) {
 		if total != 0 {
 			t.Errorf("totals[%d]=%d, want 0 when total is unset", i, total)
 		}
+	}
+}
+
+// contextEngine 记录收到的文档背景，并在翻译结果里带上它，便于检查背景先于翻译设置。
+type contextEngine struct {
+	summary string
+	ctxSet  string
+}
+
+func (e *contextEngine) Complete(ctx context.Context, instructions, input string, maxRetries int, attemptTimeout time.Duration) (string, error) {
+	return e.summary, nil
+}
+
+func (e *contextEngine) SetDocumentContext(summary string) { e.ctxSet = summary }
+
+func (e *contextEngine) Translate(ctx context.Context, text string) (string, error) {
+	return "T[" + e.ctxSet + "]:" + text, nil
+}
+
+func TestTranslateDocument_ReturnsPerPartResultsAndOverallProgress(t *testing.T) {
+	var lastDone, lastTotal int
+	var mu sync.Mutex
+	trans := NewTranslator(context.Background(), &mockEngine{}, TranslationCallbacks{
+		OnOverallProgress: func(done, total int) {
+			mu.Lock()
+			lastDone, lastTotal = done, total
+			mu.Unlock()
+		},
+	}, 2)
+
+	parts := []doccontext.Part{
+		{Name: "a.xml", Texts: []string{"a1", "a2"}},
+		{Name: "empty.xml"},
+		{Name: "b.xml", Texts: []string{"b1"}},
+	}
+	got, err := trans.TranslateDocument("doc.docx", parts)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := [][]string{{"T:a1", "T:a2"}, {}, {"T:b1"}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if lastDone != 3 || lastTotal != 3 {
+		t.Errorf("overall progress = %d/%d, want 3/3", lastDone, lastTotal)
+	}
+}
+
+func TestTranslateDocument_SetsContextBeforeTranslating(t *testing.T) {
+	summary := "文档类型与主题：测试文档"
+	engine := &contextEngine{summary: summary}
+	trans := NewTranslator(context.Background(), engine, TranslationCallbacks{}, 2)
+	trans.EnableDocumentContext(DocumentContext{
+		Prompt: "翻译为英文。",
+		Log:    logger.NewLogger(10),
+	})
+
+	// 文本需足够多，doccontext 才会生成摘要
+	parts := []doccontext.Part{{Name: "word/document.xml", Texts: []string{strings.Repeat("这是一段用于测试的正文内容。", 30)}}}
+	got, err := trans.TranslateDocument("doc.docx", parts)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if engine.ctxSet != summary {
+		t.Fatalf("document context = %q, want %q", engine.ctxSet, summary)
+	}
+	if !strings.HasPrefix(got[0][0], "T["+summary+"]:") {
+		t.Errorf("translation ran without the document context: %q", got[0][0])
+	}
+}
+
+func TestTranslateDocument_EngineWithoutContextSupport(t *testing.T) {
+	engine := &mockEngine{}
+	trans := NewTranslator(context.Background(), engine, TranslationCallbacks{}, 2)
+	trans.EnableDocumentContext(DocumentContext{Prompt: "翻译为英文。"}) // Log 为 nil 也不应 panic
+
+	_, err := trans.TranslateDocument("doc.docx", []doccontext.Part{{Name: "a.xml", Texts: []string{"a"}}})
+	if err == nil || !strings.Contains(err.Error(), "does not support document context") {
+		t.Fatalf("expected unsupported-engine error, got %v", err)
+	}
+	if engine.calls.Load() != 0 {
+		t.Errorf("engine should not be called, got %d calls", engine.calls.Load())
 	}
 }
