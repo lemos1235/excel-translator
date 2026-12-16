@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"ooxmltranslator/pkg/cjk"
 )
 
 var (
@@ -64,19 +66,6 @@ func ShouldExtractXML(fileName string) bool {
 		strings.Contains(fileName, "ppt/notesSlides/") ||
 		strings.Contains(fileName, "ppt/slideLayouts/") {
 		return true
-	}
-	return false
-}
-
-// ContainsCJK checks if the string contains any CJK characters
-func ContainsCJK(s string) bool {
-	for _, r := range s {
-		if unicode.Is(unicode.Han, r) || // Chinese
-			(r >= 0x3040 && r <= 0x309F) || // Hiragana
-			(r >= 0x30A0 && r <= 0x30FF) || // Katakana
-			(r >= 0xAC00 && r <= 0xD7AF) { // Hangul
-			return true
-		}
 	}
 	return false
 }
@@ -209,7 +198,7 @@ func (e *Extractor) Extract(content string, xmlType string) (string, []Extractio
 // accepts reports whether text should be translated: it must be meaningful (not just
 // numbers/symbols) and, in CJK-only mode, contain CJK characters.
 func (e *Extractor) accepts(text string) bool {
-	return IsValidTextContent(text) && (!e.config.CJKOnly || ContainsCJK(text))
+	return IsValidTextContent(text) && (!e.config.CJKOnly || cjk.Contains(text))
 }
 
 // extractTableAttributes extracts name/displayName values only from table and
@@ -229,7 +218,7 @@ func (e *Extractor) extractTableAttributes(content string) []ExtractionItem {
 			textStart := elementMatch[0] + attributeMatch[2]
 			textEnd := elementMatch[0] + attributeMatch[3]
 			unescaped := html.UnescapeString(content[textStart:textEnd])
-			if !IsValidTextContent(unescaped) || (e.config.CJKOnly && !ContainsCJK(unescaped)) {
+			if !IsValidTextContent(unescaped) || (e.config.CJKOnly && !cjk.Contains(unescaped)) {
 				continue
 			}
 

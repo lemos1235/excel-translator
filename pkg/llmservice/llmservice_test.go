@@ -1,8 +1,16 @@
 package llmservice
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"ooxmltranslator/pkg/logger"
+
+	"github.com/openai/openai-go/v3/responses"
 )
 
 func TestNormalizeBaseURL(t *testing.T) {
@@ -131,5 +139,56 @@ func TestNeedsTranslation(t *testing.T) {
 		if got := needsTranslation(in); got != want {
 			t.Errorf("needsTranslation(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+func TestCompletionTextKeepsTruncatedMessage(t *testing.T) {
+	parse := func(raw string) *responses.Response {
+		var r responses.Response
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			t.Fatal(err)
+		}
+		return &r
+	}
+	message := `"output":[{"type":"message","content":[{"type":"output_text","text":"领域：财务\n术语：\n- A → 半"}]}]`
+
+	text, truncated, err := completionText(parse(`{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},` + message + `}`))
+	if err != nil || !truncated || text != "领域：财务\n术语：\n- A → 半" {
+		t.Errorf("max_output_tokens 截断应交回已生成部分: %q, %v, %v", text, truncated, err)
+	}
+
+	if _, _, err := completionText(parse(`{"status":"incomplete","incomplete_details":{"reason":"content_filter"},` + message + `}`)); err == nil {
+		t.Error("content_filter 截断应报错")
+	}
+
+	reasoningOnly := `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"半截思考"}]}]}`
+	if _, _, err := completionText(parse(reasoningOnly)); err == nil {
+		t.Error("只有思考过程、正文未出就触顶时应报错")
+	}
+
+	text, truncated, err = completionText(parse(`{"status":"completed",` + message + `}`))
+	if err != nil || truncated || text == "" {
+		t.Errorf("正常完成: %q, %v, %v", text, truncated, err)
+	}
+}
+
+func TestSendDisablesReasoning(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}`))
+	}))
+	defer srv.Close()
+
+	s := NewLLMService(LLMServiceConfig{BaseURL: srv.URL, APIKey: "k", Model: "m"}, logger.NewLogger(10))
+	if _, _, err := s.Complete(context.Background(), "i", "x", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	reasoning, _ := body["reasoning"].(map[string]any)
+	if reasoning["effort"] != "none" {
+		t.Errorf("reasoning = %v, want effort=none", body["reasoning"])
 	}
 }

@@ -297,8 +297,8 @@ type contextEngine struct {
 	ctxSet  string
 }
 
-func (e *contextEngine) Complete(ctx context.Context, instructions, input string, maxRetries int, attemptTimeout time.Duration) (string, error) {
-	return e.summary, nil
+func (e *contextEngine) Complete(ctx context.Context, instructions, input string, maxRetries int, maxOutputTokens int64) (string, bool, error) {
+	return e.summary, false, nil
 }
 
 func (e *contextEngine) SetDocumentContext(summary string) { e.ctxSet = summary }
@@ -345,8 +345,12 @@ func TestTranslateDocument_SetsContextBeforeTranslating(t *testing.T) {
 		Log:    logger.NewLogger(10),
 	})
 
-	// 文本需足够多，doccontext 才会生成摘要
-	parts := []doccontext.Part{{Name: "word/document.xml", Texts: []string{strings.Repeat("这是一段用于测试的正文内容。", 30)}}}
+	// 文本需足够多，doccontext 才会生成摘要；单段会被截断，所以用多段不重复的文本
+	var texts []string
+	for i := 0; i < 30; i++ {
+		texts = append(texts, fmt.Sprintf("第%d段：这是一段用于测试的正文内容。", i))
+	}
+	parts := []doccontext.Part{{Name: "word/document.xml", Texts: texts}}
 	got, err := trans.TranslateDocument("doc.docx", parts)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
