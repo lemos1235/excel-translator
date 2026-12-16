@@ -117,6 +117,7 @@ func (e *Extractor) Extract(content string, xmlType string) (string, []Extractio
 	// DOCX - word/document.xml, word/header*.xml, word/footer*.xml
 	if strings.Contains(xmlType, "word/document.xml") || strings.Contains(xmlType, "word/header") || strings.Contains(xmlType, "word/footer") {
 		//<w:t xml:space="preserve">Hello there! My name is McKenzie, and I studied abroad at United International College in Zhuhai in the fall semester of 2023. I</w:t>
+		content = mergeDocxRuns(content)
 		re = regexp.MustCompile(`(?s)<w:t\b[^>]*?>(.*?)</w:t>`)
 	} else if strings.Contains(xmlType, "xl/sharedStrings.xml") {
 		// Clean up phonetic annotations (furigana/ruby) which should not be translated
@@ -128,6 +129,9 @@ func (e *Extractor) Extract(content string, xmlType string) (string, []Extractio
 		strings.Contains(xmlType, "ppt/notesSlides/") ||
 		strings.Contains(xmlType, "ppt/slideLayouts/") {
 		// XLSX drawings / PPTX slides, notes, layouts (body text + shapes + tables)
+		if !strings.Contains(xmlType, "xl/drawings/") {
+			content = mergePptxRuns(content)
+		}
 		re = drawingMLTextRegex
 	} else if strings.Contains(xmlType, "xl/comments") {
 		re = regexp.MustCompile(`(?s)<t>(.*?)</t>`)
