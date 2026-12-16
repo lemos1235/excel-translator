@@ -45,6 +45,11 @@ type runFormat struct {
 	ignore   *regexp.Regexp // stripped from rPr before comparing runs
 	conflict *regexp.Regexp // stripped from the merged rPr when the runs disagree on it
 	build    func(open, rPr, text string) string
+
+	// Optional wrapper element around runs (DOCX <w:hyperlink>) that a segment may span.
+	// PPTX has none: its hyperlinks live inside rPr and so already take part in comparison.
+	wrapOpen  *regexp.Regexp // opening tag, matched at the start of the text it is given
+	wrapClose string         // closing tag
 }
 
 var (
@@ -55,6 +60,8 @@ var (
 		build: func(open, rPr, text string) string {
 			return open + rPr + `<w:t xml:space="preserve">` + text + `</w:t></w:r>`
 		},
+		wrapOpen:  regexp.MustCompile(`^<w:hyperlink\b(?:[^>"/]|"[^"]*"|/[^>])*>`),
+		wrapClose: `</w:hyperlink>`,
 	}
 	pptxRunFormat = runFormat{
 		run:      pptxSimpleRunRegex,

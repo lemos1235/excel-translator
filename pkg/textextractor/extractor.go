@@ -107,17 +107,23 @@ type ExtractionItem struct {
 	MatchEnd   int    // End index of the full XML match
 	TextStart  int    // Start index of the text content within the match
 	TextEnd    int    // End index of the text content within the match
+
+	// segment is set for a run sequence translated as one unit with inline tags
+	// (see segment.go). Its span covers all the runs, which Apply rebuilds as a whole.
+	segment *segment
 }
 
 // Extract finds text nodes in the content that need translation.
 // It returns the (potentially modified) content and a list of ExtractionItems.
 func (e *Extractor) Extract(content string, xmlType string) (string, []ExtractionItem, error) {
 	var re *regexp.Regexp
+	var segmentFormat *runFormat // non-nil when run sequences are translated as segments
 
 	// DOCX - word/document.xml, word/header*.xml, word/footer*.xml
 	if strings.Contains(xmlType, "word/document.xml") || strings.Contains(xmlType, "word/header") || strings.Contains(xmlType, "word/footer") {
 		//<w:t xml:space="preserve">Hello there! My name is McKenzie, and I studied abroad at United International College in Zhuhai in the fall semester of 2023. I</w:t>
 		content = mergeDocxRuns(content)
+		segmentFormat = &docxRunFormat
 		re = regexp.MustCompile(`(?s)<w:t\b[^>]*?>(.*?)</w:t>`)
 	} else if strings.Contains(xmlType, "xl/sharedStrings.xml") {
 		// Clean up phonetic annotations (furigana/ruby) which should not be translated
@@ -131,6 +137,7 @@ func (e *Extractor) Extract(content string, xmlType string) (string, []Extractio
 		// XLSX drawings / PPTX slides, notes, layouts (body text + shapes + tables)
 		if !strings.Contains(xmlType, "xl/drawings/") {
 			content = mergePptxRuns(content)
+			segmentFormat = &pptxRunFormat
 		}
 		re = drawingMLTextRegex
 	} else if strings.Contains(xmlType, "xl/comments") {
@@ -145,13 +152,19 @@ func (e *Extractor) Extract(content string, xmlType string) (string, []Extractio
 		return content, nil, nil // No translation needed
 	}
 
+	var segments []ExtractionItem
+	if segmentFormat != nil {
+		segments = findSegments(content, segmentFormat, e.accepts)
+	}
+
 	// Find all matches
 	matches := re.FindAllStringSubmatchIndex(content, -1)
-	if len(matches) == 0 {
+	if len(matches) == 0 && len(segments) == 0 {
 		return content, nil, nil
 	}
 
 	var items []ExtractionItem
+	nextSegment := 0
 
 	// Extract
 	for _, match := range matches {
@@ -162,18 +175,21 @@ func (e *Extractor) Extract(content string, xmlType string) (string, []Extractio
 			continue
 		}
 
+		// Interleave segments in document order; text nodes inside a segment belong to it.
+		for nextSegment < len(segments) && segments[nextSegment].MatchEnd <= match[0] {
+			items = append(items, segments[nextSegment])
+			nextSegment++
+		}
+		if nextSegment < len(segments) && match[0] >= segments[nextSegment].MatchStart {
+			continue
+		}
+
 		originalText := content[match[2]:match[3]]
 
 		// Unescape XML entities before processing
 		unescaped := html.UnescapeString(originalText)
 
-		// 1. Filter: Check if text is meaningful (not just numbers/symbols)
-		if !IsValidTextContent(unescaped) {
-			continue
-		}
-
-		// 2. Filter: CJK Only check
-		if e.config.CJKOnly && !ContainsCJK(unescaped) {
+		if !e.accepts(unescaped) {
 			continue
 		}
 
@@ -185,8 +201,15 @@ func (e *Extractor) Extract(content string, xmlType string) (string, []Extractio
 			TextEnd:    match[3],
 		})
 	}
+	items = append(items, segments[nextSegment:]...)
 
 	return content, items, nil
+}
+
+// accepts reports whether text should be translated: it must be meaningful (not just
+// numbers/symbols) and, in CJK-only mode, contain CJK characters.
+func (e *Extractor) accepts(text string) bool {
+	return IsValidTextContent(text) && (!e.config.CJKOnly || ContainsCJK(text))
 }
 
 // extractTableAttributes extracts name/displayName values only from table and
@@ -244,6 +267,13 @@ func (e *Extractor) Apply(content string, xmlType string, items []ExtractionItem
 		// For sheet names, Excel has a 31-character limit
 		if strings.Contains(xmlType, "xl/workbook.xml") {
 			translated = truncateSheetName(translated)
+		}
+
+		if item.segment != nil {
+			sb.WriteString(content[lastIndex:item.MatchStart])
+			sb.WriteString(item.segment.render(translated))
+			lastIndex = item.MatchEnd
+			continue
 		}
 
 		// Escape XML entities after translation

@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"ooxmltranslator/pkg/inlinetag"
 	"ooxmltranslator/pkg/logger"
 )
 
@@ -241,7 +242,8 @@ func sample(parts []Part) []string {
 	for _, p := range ordered {
 		isStructural := isStructuralPart(p.Name)
 		for _, text := range p.Texts {
-			s := strings.TrimSpace(text)
+			// 格式标记对理解文档没有帮助，只会占用抽样预算。
+			s := strings.TrimSpace(inlinetag.Strip(text))
 			if s == "" || seen[s] {
 				continue
 			}

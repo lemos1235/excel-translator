@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"ooxmltranslator/pkg/doccontext"
+	"ooxmltranslator/pkg/inlinetag"
 	"ooxmltranslator/pkg/logger"
 )
 
@@ -167,7 +168,8 @@ func (t *LocalTranslator) Translate(ctx context.Context, text string) (string, e
 
 	// 只有在实际翻译发生时才触发回调
 	if translatedText != text && t.callbacks.OnTranslated != nil {
-		t.callbacks.OnTranslated(text, translatedText)
+		// 回调用于展示，去掉段落内的格式标记
+		t.callbacks.OnTranslated(inlinetag.Strip(text), inlinetag.Strip(translatedText))
 	}
 
 	return translatedText, nil
