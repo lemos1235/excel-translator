@@ -337,7 +337,7 @@ func TestTranslateDocument_ReturnsPerPartResultsAndOverallProgress(t *testing.T)
 }
 
 func TestTranslateDocument_SetsContextBeforeTranslating(t *testing.T) {
-	summary := "文档类型与主题：测试文档"
+	summary := "领域：测试"
 	engine := &contextEngine{summary: summary}
 	trans := NewTranslator(context.Background(), engine, TranslationCallbacks{}, 2)
 	trans.EnableDocumentContext(DocumentContext{

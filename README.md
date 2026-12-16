@@ -29,7 +29,7 @@ max_concurrent_requests = 4   # concurrent LLM requests
 context_aware = true          # summarize the document first and add it to every translation prompt
 ```
 
-`context_aware` makes one extra request per file (up to 45 s, skipped for very short documents) and adds a summary of up to ~600 characters to every translation request. Gateways without prompt caching bill those tokens on each request, so set it to `false` if token usage matters more than terminology consistency.
+`context_aware` makes one extra request per file (up to 45 s, skipped for very short documents) and adds a summary of up to ~1200 characters to every translation request. Gateways without prompt caching bill those tokens on each request, so set it to `false` if token usage matters more than terminology consistency.
 
 ## Development
 

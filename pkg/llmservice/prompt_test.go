@@ -21,11 +21,11 @@ func TestBuildPromptWithoutContext(t *testing.T) {
 
 func TestBuildPromptWithContext(t *testing.T) {
 	s := &LLMService{config: LLMServiceConfig{Prompt: "翻译为简体中文。"}}
-	s.SetDocumentContext("  文档类型与主题：季度财报\n术语表（原文 => 译文）：\n- Revenue => 营业收入  ")
+	s.SetDocumentContext("  领域：财务报告\n术语表（原文 => 译文）：\n- Revenue => 营业收入  ")
 
 	instructions, input := s.buildPrompt("Revenue")
 	promptAt := strings.Index(instructions, "翻译为简体中文。")
-	contextAt := strings.Index(instructions, "<文档背景>\n文档类型与主题：季度财报")
+	contextAt := strings.Index(instructions, "<文档背景>\n领域：财务报告")
 	guardAt := strings.Index(instructions, translationGuardrail)
 	if promptAt != 0 || contextAt <= promptAt || guardAt <= contextAt {
 		t.Errorf("顺序应为 提示词 → 背景 → 护栏，got:\n%s", instructions)
