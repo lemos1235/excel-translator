@@ -82,12 +82,9 @@ func appThemeFor(base *ui.Theme) *ui.Theme {
 	return lightAppTheme
 }
 
-// settingsThemeFor 沿用主界面配色，只把强调色换成参考图里的蓝色主按钮。
+// settingsThemeFor 让设置窗口与主界面共用同一套配色与蓝色强调色。
 func settingsThemeFor(base *ui.Theme) *ui.Theme {
-	if base.Dark {
-		return darkSettingsTheme
-	}
-	return lightSettingsTheme
+	return appThemeFor(base)
 }
 
 // stepperThemeFor 让数字输入框和加减按钮融入设置窗口的输入框，
@@ -113,8 +110,6 @@ func progressThemeFor(base *ui.Theme) *ui.Theme {
 var (
 	darkAppTheme       = buildAppTheme(ui.DarkTheme())
 	lightAppTheme      = buildAppTheme(ui.LightTheme())
-	darkSettingsTheme  = buildSettingsTheme(ui.DarkTheme())
-	lightSettingsTheme = buildSettingsTheme(ui.LightTheme())
 	darkStepperTheme   = buildStepperTheme(ui.DarkTheme())
 	lightStepperTheme  = buildStepperTheme(ui.LightTheme())
 	darkProgressTheme  = buildProgressTheme(ui.DarkTheme())
@@ -123,7 +118,7 @@ var (
 
 func buildAppTheme(base *ui.Theme) *ui.Theme {
 	t := *base
-	// 主界面不使用蓝色强调色：主按钮是中性灰，与旧 Qt 界面一致。
+	// 灰阶沿用旧 Qt 界面；强调色统一用蓝色，主按钮、进度条与拖拽高亮共用。
 	if base.Dark {
 		t.Background = darkPalette.background
 		t.Surface = ui.Hex("#4a4a4a")
@@ -132,9 +127,9 @@ func buildAppTheme(base *ui.Theme) *ui.Theme {
 		t.Border = ui.Hex("#4d4d4d")
 		t.Text = ui.Hex("#e8e8e8")
 		t.TextMuted = ui.Hex("#a3a3a3")
-		t.Accent = ui.Hex("#6a6a6a")
-		t.AccentHover = ui.Hex("#7a7a7a")
-		t.AccentPressed = ui.Hex("#5a5a5a")
+		t.Accent = ui.Hex("#0067e1")
+		t.AccentHover = ui.Hex("#1a7ae8")
+		t.AccentPressed = ui.Hex("#0058c4")
 		t.AccentText = ui.Hex("#ffffff")
 		t.Danger = ui.Hex("#e57373")
 		t.Warning = ui.Hex("#e0a94a")
@@ -152,9 +147,9 @@ func buildAppTheme(base *ui.Theme) *ui.Theme {
 		t.Border = ui.Hex("#d3d9e0")
 		t.Text = ui.Hex("#1b1f24")
 		t.TextMuted = ui.Hex("#59616b")
-		t.Accent = ui.Hex("#3c424a")
-		t.AccentHover = ui.Hex("#4a515a")
-		t.AccentPressed = ui.Hex("#2f353c")
+		t.Accent = ui.Hex("#0067e1")
+		t.AccentHover = ui.Hex("#0058c4")
+		t.AccentPressed = ui.Hex("#004aab")
 		t.AccentText = ui.Hex("#ffffff")
 		t.Danger = ui.Hex("#d92d20")
 		t.Warning = ui.Hex("#b54708")
@@ -169,23 +164,9 @@ func buildAppTheme(base *ui.Theme) *ui.Theme {
 	return &t
 }
 
-func buildSettingsTheme(base *ui.Theme) *ui.Theme {
-	t := *buildAppTheme(base)
-	if base.Dark {
-		t.Accent = ui.Hex("#0067e1")
-		t.AccentHover = ui.Hex("#1a7ae8")
-		t.AccentPressed = ui.Hex("#0058c4")
-	} else {
-		t.Accent = ui.Hex("#0067e1")
-		t.AccentHover = ui.Hex("#0058c4")
-		t.AccentPressed = ui.Hex("#004aab")
-	}
-	return &t
-}
-
 func buildStepperTheme(base *ui.Theme) *ui.Theme {
 	pal := paletteFor(base)
-	t := *buildSettingsTheme(base)
+	t := *buildAppTheme(base)
 	t.Background = pal.panel
 	t.Surface = pal.stepperSurface
 	t.SurfaceHover = pal.stepperHover
