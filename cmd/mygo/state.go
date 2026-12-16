@@ -14,7 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ooxmltranslator/pkg/config"
-	"ooxmltranslator/pkg/runner"
+	"ooxmltranslator/pkg/pipeline"
 )
 
 // maxLogLines 是日志缓冲区保留的最大行数，超出后从头部裁剪。
@@ -219,7 +219,7 @@ func (a *app) startTranslation() {
 			once.Do(func() { a.onTranslationDone(rc, err) })
 		}
 
-		runErr := runner.RunTranslationWithConfig(ctx, rc.inputFile, rc.tempFile, &rc.cfg, runner.TranslationCallbacks{
+		runErr := pipeline.Run(ctx, rc.inputFile, rc.tempFile, &rc.cfg, pipeline.Callbacks{
 			OnTranslated: func(original, translated string) {
 				a.appendLog(rc.id, formatTranslated(original, translated))
 			},
@@ -239,7 +239,7 @@ func (a *app) startTranslation() {
 			OnComplete: complete,
 		})
 
-		// runner 在正常路径和错误路径都会调用 OnComplete；这里兜底，
+		// pipeline.Run 在正常路径和错误路径都会调用 OnComplete；这里兜底，
 		// 保证即使将来流程变化也不会留下“翻译中”的界面状态。
 		complete(runErr)
 	}()
